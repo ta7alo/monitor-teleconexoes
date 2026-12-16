@@ -24,7 +24,7 @@ Todas públicas e sem cadastro. Os créditos são das instituições abaixo.
 
 - **TSM:** NOAA ERSST v5 (NCEI, distribuído pela NOAA PSL). Os índices de TSM (Niños, TNA, TSA, Atlântico 3, dipolos, IOD, SIOD, AMO, TSM global) são calculados aqui, na grade do ERSST.
 - **Índices:** NOAA CPC (ONI, SOI, AO, AAO, NAO, PNA, WP, EP-NP, EA, EA/WR, SCA, POL, QBO, conteúdo de calor GODAS, Niño semanal), NOAA PSL (MEI v2), NOAA NCEI (PDO).
-- **Índices regionais da UNIFEI:** IASAS, TSM RG2, TSM RG2+RG3 e SASDI ([meteorologia.unifei.edu.br/teleconexoes](https://meteorologia.unifei.edu.br/teleconexoes/indices)).
+- **Índices regionais da UNIFEI:** IASAS, TSM RG2, TSM RG2+RG3 e SASDI ([meteorologia.unifei.edu.br/teleconexoes](https://meteorologia.unifei.edu.br/teleconexoes/indices)). O servidor da UNIFEI não aceita conexões dos servidores do GitHub, então esses quatro índices só aparecem quando o pipeline roda a partir do Brasil; o site público segue sem eles.
 - **Previsões:** NMME (NOAA CPC), média do conjunto e modelos CFSv2, CanESM5, GEM5.2-NEMO, CCSM4 e CESM1; GEFS para os modos anulares e PNA (NOAA CPC).
 - **Chuva observada:** NOAA PREC/L, 2,5° (NOAA PSL).
 - **MJO:** índice ROMI em tempo real (NOAA PSL).

@@ -115,9 +115,15 @@ def main():
         print(f"{name}: {get(url, cache / name, state, 10000 if name.endswith('.nc') else 40)}")
 
     if not a.skip_unifei:
+        # o servidor da UNIFEI não responde a conexões de fora do Brasil (ex.: GitHub Actions):
+        # uma tentativa só e, se falhar, pula os demais em vez de esperar o timeout de cada um
         for i in UNIFEI:
             url = f"https://meteorologia.unifei.edu.br/teleconexoes/api.php?id={i}"
-            print(f"unifei.{i}: {get(url, cache / f'unifei.{i}.json', state)}")
+            res = get(url, cache / f"unifei.{i}.json", state, retries=1)
+            print(f"unifei.{i}: {res}")
+            if res.startswith("falhou"):
+                print("  UNIFEI inacessível daqui: demais índices da UNIFEI pulados")
+                break
 
     # NMME: inicialização mais recente disponível (sai por volta do dia 8)
     today = dt.date.today()
