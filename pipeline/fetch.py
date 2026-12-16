@@ -195,6 +195,10 @@ def c3s(cache, budget=1200):
                 if st in ("failed", "rejected"):
                     why = S.get(f"{api}/retrieve/v1/jobs/{jid}/results", headers=hdr, timeout=(30, 60)).json().get("traceback", "")[:200]
                 print(f"C3S {dest.name}: pedido terminou como {st} {why}".rstrip())
+                if "queued requests" in why:
+                    # fila da conta cheia (o limite vale por conta e por conjunto de dados): para por hoje
+                    print("  C3S: fila da conta no CDS cheia; os arquivos que faltam ficam para a próxima execução")
+                    break
                 continue
             res = S.get(f"{api}/retrieve/v1/jobs/{jid}/results", headers=hdr, timeout=(30, 60)).json()
             r = S.get(res["asset"]["value"]["href"], timeout=(30, 300))
