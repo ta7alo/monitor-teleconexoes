@@ -1,6 +1,6 @@
 /* Monitor de Teleconexões: lógica das seções. Licença MIT. */
 'use strict';
-let D, F, SST4, SST2, NM, PREC, HOV;
+let D, F, SST4, SST2, NM, PREC, HOV, C3;
 let LASTK, K4, K2, KP, KH, NMK0;
 let S;
 const LSK = 'mtc-cfg-v1';
@@ -44,7 +44,7 @@ const S0 = {
   preset: 'padrao', aMet: 'mix', aRef: null, aW: 6, aF: 3, aWf: 0.5, aN: 6, aFrom: 1950, aReg: 'pacatl', aWt: 'eq', aDet: false, wts: PRESETS.padrao.w, excl: [],
   aTrajI: 'n34', aCmpMode: 'win', aMMon: null, aMWho: 'comp', aMReg: 'glob', aPSea: '1-3', aPReg: 'sam', aPUnit: 'mm',
   tIdx: 'n34', tSea: 's10', tFld: 'sst', tLag: 0, tYrs: '1950', tKind: 'r', tReg: 'glob', tDet: true,
-  xSea: 's10', xLag: 0, xGrp: 'main', nVar: 'nm_tmpsfc', nSea: 'm0', nReg: 'glob', vIdx: 'n34'
+  xSea: 's10', xLag: 0, xGrp: 'main', nVar: 'nm_tmpsfc', nSea: 'm0', nReg: 'glob', nEu: 'mean', pPIdx: 'n34', vIdx: 'n34'
 };
 const save = () => store.set(LSK, S);
 
@@ -111,6 +111,22 @@ function nmme(v, k) {
     return a;
   });
 }
+/* modelos europeus (Copernicus C3S): campos na grade 2° e índices por modelo */
+function c3sVar(v, src) { if (!F.c3s) return null; let off = 0; for (const m of F.c3s.vars) { if (m.var === v && m.src === src) return { ...m, off, k0: ymk(m.start) }; off += m.n * F.g2.nlat * F.g2.nlon; } return null; }
+function c3sFld(v, src, k) {
+  const m = c3sVar(v, src); if (!m) return null; const t = k - m.k0; if (t < 0 || t >= m.n) return null;
+  return cget('c' + v + src + k, () => {
+    const N = F.g2.nlat * F.g2.nlon, a = new Float32Array(N), o = m.off + t * N;
+    for (let i = 0; i < N; i++) { const x = C3[o + i]; a[i] = x === -128 ? NaN : x * m.q; }
+    return a;
+  });
+}
+const euIdx = id => D.c3s?.idx?.[id] || null;
+const euVal = (id, k) => { const e = euIdx(id); if (!e) return null; const i = k - ymk(e.start); return i >= 0 && i < e.mean.length ? e.mean[i] : null; };
+// previsão do NMME (só quando o método do mês é NMME, não regressão)
+const nmVal = (id, k) => { const s = ser[id]; if (!s || s.fk0 == null) return null; const i = k - s.fk0; return i >= 0 && i < s.fv.length && String(s.fm[i] || '').startsWith('NMME') ? s.fv[i] : null; };
+const zOf = (id, k, v) => { const it = D.idx[id], m = kM(k); return isNum(v) && isNum(it?.sd?.[m]) ? (v - it.mu[m]) / it.sd[m] : null; };
+const PLUME_IDS = ['n34', 'oni', 'n12', 'n3', 'n4', 'tni', 'tna', 'tsa', 'atldip', 'atl3', 'saodi', 'swatl', 'dmi', 'siod', 'amo', 'gsst'];
 function nmme4(k) {
   return cget('n4' + k, () => {
     const a2 = nmme('tmpsfc', k); if (!a2) return null;
@@ -326,6 +342,9 @@ function insights() {
     if (end != null) tx += ` Volta à faixa neutra (±0,5 °C) em ${lab(end)}.`;
     const oo = ser.oni; if (oo?.fk0 != null) { const pk = oo.fv.reduce((a, v, i) => Math.abs(v) > Math.abs(a[0]) ? [v, i] : a, [0, 0]); tx += ` ONI previsto com pico de ${fmtS(pk[0], 1)} em ${SEAS3[kM(oo.fk0 + pk[1])]}.`; }
     const sd = ser.n34.fsd?.[3]; if (isNum(sd)) tx += ` Espalhamento entre modelos em ${lab(ks[3])}: ±${fmt(sd * D.idx.n34.sd[kM(ks[3])], 1)} °C.`;
+    const ee = euIdx('n34');
+    if (ee) { const ek = ymk(ee.start), kc = [...ee.mean.keys()].map(i => ek + i).filter(k => isNum(euVal('n34', k)) && isNum(nmVal('n34', k))).pop();
+      if (kc != null) { const a = nmVal('n34', kc), b = euVal('n34', kc); tx += ` Modelos europeus (C3S, ${D.c3s.models.length} centros): ${fmtS(b, 1)} °C em ${lab(kc)}, contra ${fmtS(a, 1)} °C do NMME${Math.abs(b - a) >= 0.3 ? `, ${b > a ? 'mais quentes' : 'mais frios'}` : ', em linha'}.`; } }
     L.push(tx);
   }
   const dip = V('atldip');
@@ -703,7 +722,8 @@ function renderMatrix() {
 /* ------------------------------------------------------------------ previsões */
 function renderForecasts() {
   const g = D.meta;
-  $('#pLead').textContent = `NMME inicializado em ${labL(ymk(g.nmme_init))}, horizonte de ${lab(ymk(g.horizon[0]))} a ${lab(ymk(g.horizon[1]))}. GEFS de ${g.status.GEFS || '–'}. MJO até ${g.status['MJO (ROMI)'] || '–'}.`;
+  const cz = D.c3s;
+  $('#pLead').textContent = `NMME inicializado em ${labL(ymk(g.nmme_init))}, horizonte de ${lab(ymk(g.horizon[0]))} a ${lab(ymk(g.horizon[1]))}. ${cz ? `Modelos europeus (C3S) inicializados em ${labL(ymk(cz.init))}, até ${lab(ymk(cz.start) + cz.n - 1)}.` : 'Modelos europeus (C3S) indisponíveis nesta atualização.'} GEFS de ${g.status.GEFS || '–'}. MJO até ${g.status['MJO (ROMI)'] || '–'}.`;
   const ids = Object.keys(D.idx).filter(i => ser[i].fk0 != null);
   let k0 = Math.min(...ids.map(i => ser[i].fk0)), k1 = Math.max(...ids.map(i => ser[i].fk1));
   k0 = Math.max(k0, LASTK - 1);
@@ -716,15 +736,11 @@ function renderForecasts() {
     h += `<td class="note">${esc(meth)}</td></tr>`;
   }
   $('#pTab').innerHTML = h + '</tbody>';
-  // pluma
-  const it = D.idx.n34, s = ser.n34, mem = it.fc?.members || {}, mk0 = it.fc?.mstart ? ymk(it.fc.mstart) : s.fk0;
-  const obs = []; for (let k = s.last - 17; k <= s.last; k++) obs.push([k, ov('n34', k)]);
-  const cols = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5,#8a5cd6)'];
-  const series = Object.entries(mem).map(([m, v], i) => ({ name: m.replace('_', ' '), color: cols[i % cols.length], w: 1.5, pts: [[s.last, ov('n34', s.last)], ...v.map((x, j) => [mk0 + j, x]).filter(p => p[0] > s.last)] }));
-  series.push({ name: 'Média NMME', color: 'var(--acc)', w: 3.2, pts: [[s.last, ov('n34', s.last)], ...s.fv.map((x, j) => [s.fk0 + j, x]).filter(p => p[0] > s.last)] });
-  series.unshift({ name: 'Observado (ERSST)', color: 'var(--ink)', w: 3, pts: obs });
-  lineChart($('#pPlume'), { h: 320, series, hlines: [{ y: 0.5, label: 'El Niño' }, { y: -0.5, label: 'La Niña' }, { y: 1.5, label: 'forte' }], yfmt: v => fmtS(v, 1), tipfmt: v => fmtS(v, 2) + ' °C', alt: 'Pluma de previsões do Niño 3.4 por modelo' });
-  $('#pPlumeLeg').innerHTML = series.map(x => `<span><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join('');
+  // pluma e comparação com os modelos europeus
+  const pids = PLUME_IDS.filter(i => D.idx[i] && (ser[i].fk0 != null || euIdx(i)));
+  if (!pids.includes(S.pPIdx)) S.pPIdx = 'n34';
+  $('#pPIdx').innerHTML = pids.map(i => `<option value="${i}">${esc(nameOf(i))}</option>`).join(''); $('#pPIdx').value = S.pPIdx;
+  renderPlume(); renderCmpEu();
   // semanal
   const wk = D.weekly?.rows || [];
   $('#pWeek').innerHTML = `<thead><tr><th>Semana centrada em</th>${(D.weekly?.labels || []).map(l => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>` + wk.slice(-10).reverse().map(r => `<tr><td>${r[0].split('-').reverse().join('/')}</td>${r[1].map(v => `<td class="c" style="${cellStyle(v * 0.9)}">${fmtS(v, 1)}</td>`).join('')}</tr>`).join('') + '</tbody>';
@@ -736,6 +752,7 @@ function renderForecasts() {
   for (let i = 0; i + 2 < m.n; i++) so.push([`s${i}`, `${MES[kM(m.k0 + i)]}–${MES[kM(m.k0 + i + 2)]} (${lab(m.k0 + i)} a ${lab(m.k0 + i + 2)})`]);
   if (!so.some(x => x[0] === S.nSea)) S.nSea = 'm0';
   $('#nSea').innerHTML = so.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(''); $('#nSea').value = S.nSea; $('#nReg').value = S.nReg;
+  renderEuSel();
   renderNmmeMap();
   // GEFS
   const gg = D.gefs || {};
@@ -751,15 +768,92 @@ function renderForecasts() {
   const mj = D.mjo;
   if (mj) { drawMjo($('#pMjo'), mj, 40); const i = mj.dates.length - 1, p = mjoPhase(mj.x[i], mj.y[i]); $('#pMjoTxt').innerHTML = `Em <b>${mj.dates[i].split('-').reverse().join('/')}</b>: ${mj.amp[i] < 1 ? `MJO fraca (amplitude ${fmt(mj.amp[i], 2)}), sinal próximo da origem` : `fase <b>${p}</b>, amplitude ${fmt(mj.amp[i], 2)}`}. Trajetória dos últimos 40 dias; o ponto laranja é o dia mais recente.`; }
 }
+function renderPlume() {
+  const id = D.idx[S.pPIdx] ? S.pPIdx : 'n34', it = D.idx[id], s = ser[id], u = it.unit ? ' ' + it.unit : '';
+  const last = s.last, p0 = [last, ov(id, last)], NMC = 'var(--s1)', EUC = 'var(--s2)';
+  const obs = []; for (let k = last - 17; k <= last; k++) obs.push([k, ov(id, k)]);
+  const series = [{ name: 'Observado', color: 'var(--ink)', w: 3, pts: obs }];
+  const after = arr => arr.filter(p => p[0] > last && isNum(p[1]));
+  const mem = it.fc?.members || {}, mk0 = it.fc?.mstart ? ymk(it.fc.mstart) : s.fk0;
+  const nmN = Object.keys(mem).length;
+  for (const [m, v] of Object.entries(mem)) series.push({ name: `${m.replace('_', ' ')} (NMME)`, color: NMC, w: 1.3, op: .5, pts: [p0, ...after(v.map((x, j) => [mk0 + j, x]))] });
+  const e = euIdx(id), ek0 = e ? ymk(e.start) : 0, euM = e ? (D.c3s.models || []).filter(md => e.members?.[md.id]) : [];
+  for (const md of euM) series.push({ name: `${md.name} (C3S)`, color: EUC, w: 1.3, op: .5, pts: [p0, ...after(e.members[md.id].map((x, j) => [ek0 + j, x]))] });
+  const nmMean = s.fk0 != null ? after(s.fv.map((x, j) => [s.fk0 + j, nmVal(id, s.fk0 + j)])) : [];
+  if (nmMean.length) series.push({ name: 'Média NMME', color: NMC, w: 3.2, pts: [p0, ...nmMean] });
+  const euMean = e ? after(e.mean.map((x, j) => [ek0 + j, x])) : [];
+  if (euMean.length) series.push({ name: 'Média europeia (C3S)', color: EUC, w: 3.2, pts: [p0, ...euMean] });
+  const enso = id === 'n34' || id === 'oni';
+  lineChart($('#pPlume'), { h: 320, series, hlines: enso ? [{ y: 0.5, label: 'El Niño' }, { y: -0.5, label: 'La Niña' }, { y: 1.5, label: 'forte' }] : [], yfmt: v => fmtS(v, 1), tipfmt: v => fmtS(v, 2) + u, alt: `Pluma de previsões de ${nameOf(id)}: NMME e modelos europeus` });
+  const thin = c => `<i style="background:${c};height:2px;opacity:.6"></i>`, thick = c => `<i style="background:${c};height:4px"></i>`;
+  $('#pPlumeLeg').innerHTML = `<span>${thick('var(--ink)')}Observado (ERSST)</span>` +
+    (nmMean.length ? `<span>${thick(NMC)}Média NMME</span>` : '') + (nmN ? `<span>${thin(NMC)}${nmN} modelos NMME</span>` : '') +
+    (euMean.length ? `<span>${thick(EUC)}Média europeia (C3S)</span>` : '') + (euM.length ? `<span>${thin(EUC)}${euM.length} modelos europeus</span>` : '') +
+    (!D.c3s ? '<span>Modelos europeus indisponíveis nesta atualização</span>' : '');
+}
+function renderCmpEu() {
+  const cz = D.c3s;
+  if (!cz) { $('#pCmp').innerHTML = ''; $('#pEuLead').textContent = 'Os modelos europeus (Copernicus C3S) não vieram nesta atualização. Eles exigem uma chave gratuita do Climate Data Store; veja o README do projeto.'; $('#pCmpNote').textContent = ''; return; }
+  const k0 = ymk(cz.start), ks = Array.from({ length: cz.n }, (_, i) => k0 + i);
+  $('#pEuLead').textContent = `${cz.models.map(m => m.name).join(', ')} (Copernicus C3S), inicializados em ${labL(ymk(cz.init))}, contra a média do NMME de ${labL(ymk(D.meta.nmme_init))}. Clique num índice para ver a pluma.`;
+  const ids = PLUME_IDS.filter(i => D.idx[i] && euIdx(i));
+  let h = `<thead><tr><th rowspan="2">Índice</th>${ks.map(k => `<th colspan="2" style="text-align:center">${lab(k)}</th>`).join('')}<th rowspan="2">Europa − NMME<br>(média)</th></tr><tr>${ks.map(() => '<th>NMME</th><th>Europa</th>').join('')}</tr></thead><tbody>`;
+  for (const id of ids) {
+    const df = [], dz = [];
+    let row = '';
+    for (const k of ks) {
+      const a = nmVal(id, k), b = euVal(id, k), za = zOf(id, k, a), zb = zOf(id, k, b);
+      if (isNum(a) && isNum(b)) { df.push(b - a); if (isNum(za) && isNum(zb)) dz.push(zb - za); }
+      row += `<td class="c" style="${cellStyle(za)}" title="NMME ${lab(k)}${isNum(za) ? `: ${fmtS(za, 2)}σ` : ''}">${isNum(a) ? vfmt(id, a) : ''}</td><td class="c" style="${cellStyle(zb)}" title="Europa ${lab(k)}${isNum(zb) ? `: ${fmtS(zb, 2)}σ` : ''}">${isNum(b) ? vfmt(id, b) : ''}</td>`;
+    }
+    const md = df.length ? df.reduce((x, y) => x + y, 0) / df.length : null, mz = dz.length ? dz.reduce((x, y) => x + y, 0) / dz.length : null;
+    const big = isNum(mz) && Math.abs(mz) >= 0.5;
+    h += `<tr class="click${id === S.pPIdx ? ' sel' : ''}" data-id="${id}"><td title="${esc(D.idx[id].desc)}">${esc(nameOf(id))}</td>${row}<td${big ? ' class="flag"' : ''} title="${isNum(mz) ? `${fmtS(mz, 2)}σ` : ''}">${isNum(md) ? vfmt(id, md) : '–'}</td></tr>`;
+  }
+  $('#pCmp').innerHTML = h + '</tbody>';
+  $('#pCmpNote').textContent = `Valores em ${unitOf('n34')} (TNI em desvios-padrão); a cor de cada célula segue a anomalia padronizada. Última coluna: diferença média nos meses em comum, em laranja quando passa de meio desvio-padrão. A TSM europeia está na base 1991–2020, como a do NMME.`;
+}
+function renderEuSel() {
+  const f = FIELDS[S.nVar], sst = f.v === 'tmpsfc', models = F.c3s?.models || [];
+  const opts = [['mean', `Média de ${c3sVar(f.v, 'mean')?.nm ?? models.length} modelos`], ...(sst ? models.filter(m => c3sVar('tmpsfc', m.id)).map(m => [m.id, `${m.name} (sistema ${m.sys})`]) : [])];
+  if (!['mean', ...models.map(m => m.id)].includes(S.nEu)) S.nEu = 'mean'; // a escolha do modelo fica guardada mesmo quando a variável não é TSM
+  $('#nEu').innerHTML = opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(''); $('#nEu').value = sst ? S.nEu : 'mean';
+  $('#nEu').disabled = !F.c3s || opts.length < 2;
+}
+function avgFields(fs) {
+  const N = F.g2.nlat * F.g2.nlon, d = new Float32Array(N).fill(NaN);
+  for (let i = 0; i < N; i++) { let s = 0, n = 0; for (const a of fs) { const v = a[i]; if (v === v) { s += v; n++; } } if (n) d[i] = s / n; }
+  return d;
+}
 function renderNmmeMap() {
   const f = FIELDS[S.nVar], m = nmmeVar(f.v); if (!m) return;
   const i0 = +S.nSea.slice(1), ks = S.nSea[0] === 's' ? [m.k0 + i0, m.k0 + i0 + 1, m.k0 + i0 + 2] : [m.k0 + i0];
-  const fs = ks.map(k => nmme(f.v, k)).filter(Boolean), N = F.g2.nlat * F.g2.nlon, d = new Float32Array(N).fill(NaN);
-  for (let i = 0; i < N; i++) { let s = 0, n = 0; for (const a of fs) { const v = a[i]; if (v === v) { s += v; n++; } } if (n) d[i] = s / n; }
-  const isS = f.v === 'tmpsfc';
-  drawMap($('#nMap'), { g: F.g2, d, sc: f.sc, region: S.nReg, unit: f.unit, dec: f.dec, landFill: isS, boxes: isS ? boxesAll() : null, alt: `${f.n} para ${ks.map(lab).join(', ')}` });
-  $('#nTitle').innerHTML = `${esc(f.n)} · ${ks.length > 1 ? `${lab(ks[0])} a ${lab(ks[2])}` : labL(ks[0])} <span>anomalia, média do conjunto, inicialização ${lab(ymk(D.meta.nmme_init))}</span>`;
+  const per = ks.length > 1 ? `${lab(ks[0])} a ${lab(ks[2])}` : labL(ks[0]);
+  const dn = avgFields(ks.map(k => nmme(f.v, k)).filter(Boolean));
+  const isS = f.v === 'tmpsfc', nm = f.n.replace(' (NMME)', '');
+  const opt = { g: F.g2, region: S.nReg, landFill: isS };
+  drawMap($('#nMap'), { ...opt, d: dn, sc: f.sc, unit: f.unit, dec: f.dec, alt: `${f.n} para ${ks.map(lab).join(', ')}` });
+  $('#nTitle').innerHTML = `NMME · ${esc(per)} <span>${esc(nm)}, média do conjunto, inicialização ${lab(ymk(D.meta.nmme_init))}</span>`;
   colorbar($('#nBar'), f.sc, f.unit, f.dec);
+  // europeus e diferença
+  const src = isS ? S.nEu : 'mean', mdl = (F.c3s?.models || []).find(x => x.id === src);
+  const ef = ks.map(k => c3sFld(f.v, src, k)), ok = F.c3s && ef.every(Boolean);
+  let msg = '';
+  if (!F.c3s) msg = 'Modelos europeus indisponíveis nesta atualização.';
+  else if (f.v === 'z200') msg = 'A coleção do C3S usada aqui não tem altura de 200 hPa. Compare TSM, chuva ou temperatura a 2 m.';
+  else if (!c3sVar(f.v, src)) msg = 'Esta variável dos modelos europeus não veio nesta atualização; o download tenta de novo na próxima execução.';
+  else if (!ok) { const cv = c3sVar(f.v, src); msg = `Sem previsão europeia para ${per}: o C3S vai de ${lab(cv.k0)} a ${lab(cv.k0 + cv.n - 1)}.`; }
+  const eName = mdl ? mdl.name : 'Europa (C3S)';
+  $('#eTitle').innerHTML = `${esc(eName)} · ${esc(per)} <span>${esc(nm)}, ${mdl ? `sistema ${esc(mdl.sys)}` : `média de ${c3sVar(f.v, 'mean')?.nm ?? F.c3s?.models?.length ?? 0} modelos`}${F.c3s ? `, inicialização ${lab(ymk(F.c3s.init))}` : ''}</span>`;
+  $('#dTitle').innerHTML = `Diferença · ${esc(per)} <span>${esc(eName)} − NMME</span>`;
+  for (const [mp, ms, bar] of [['#eMap', '#eMsg', '#eBar'], ['#dMap', '#dMsg', '#dBar']]) { $(mp).hidden = !!msg; $(ms).hidden = !msg; $(ms).textContent = msg; if (msg) $(bar).innerHTML = ''; }
+  if (msg) return;
+  const de = avgFields(ef), dd = new Float32Array(de.length).fill(NaN);
+  for (let i = 0; i < de.length; i++) if (de[i] === de[i] && dn[i] === dn[i]) dd[i] = de[i] - dn[i];
+  const scd = { ...f.sc, step: f.sc.step / 2 };
+  drawMap($('#eMap'), { ...opt, d: de, sc: f.sc, unit: f.unit, dec: f.dec, alt: `${nm} prevista por ${eName} para ${ks.map(lab).join(', ')}` });
+  drawMap($('#dMap'), { ...opt, d: dd, sc: scd, unit: f.unit, dec: f.dec === 0 ? 0 : 2, alt: `Diferença entre ${eName} e NMME, ${nm}` });
+  colorbar($('#eBar'), f.sc, f.unit, f.dec); colorbar($('#dBar'), scd, f.unit, f.dec);
 }
 
 /* ------------------------------------------------------------------ validação */
@@ -820,6 +914,7 @@ const SRC = {
   'TSM RG2+RG3': ['TSM RG2+RG3 (UNIFEI)', 'https://meteorologia.unifei.edu.br/teleconexoes/indices'],
   SASDI: ['SASDI (UNIFEI)', 'https://meteorologia.unifei.edu.br/teleconexoes/indices'],
   NMME: ['North American Multi-Model Ensemble (NOAA CPC)', 'https://www.cpc.ncep.noaa.gov/products/NMME/'],
+  'C3S (Europa)': ['Modelos sazonais europeus: ECMWF, Met Office, Météo-France, DWD e CMCC (Copernicus C3S)', 'https://cds.climate.copernicus.eu/datasets/seasonal-postprocessed-single-levels'],
   GEFS: ['Previsões de 15 dias de AO, AAO, NAO e PNA (NOAA CPC)', 'https://www.cpc.ncep.noaa.gov/products/precip/CWlink/daily_ao_index/ao.shtml'],
   'PREC/L': ['Chuva sobre continentes, 2,5° (NOAA PSL)', 'https://psl.noaa.gov/data/gridded/data.precl.html'],
   'MJO (ROMI)': ['MJO em tempo real, ROMI (NOAA PSL)', 'https://psl.noaa.gov/mjo/mjoindex/']
@@ -873,24 +968,36 @@ function bind() {
   on('#aPSea', 'change', e => { S.aPSea = e.target.value; renderAPrec(); save(); });
   on('#aPReg', 'change', e => { S.aPReg = e.target.value; renderAPrec(); save(); });
   on('#aPUnit', 'change', e => { S.aPUnit = e.target.value; renderAPrec(); save(); });
-  for (const [sel, key, fn, cast] of [['#tIdx', 'tIdx', renderTele], ['#tSea', 'tSea', renderTele], ['#tFld', 'tFld', renderTele], ['#tLag', 'tLag', renderTele, Number], ['#tYrs', 'tYrs', renderTele], ['#tKind', 'tKind', renderTele], ['#tReg', 'tReg', renderTele], ['#xSea', 'xSea', renderMatrix], ['#xLag', 'xLag', renderMatrix, Number], ['#xGrp', 'xGrp', renderMatrix], ['#nVar', 'nVar', renderNmmeMap], ['#nSea', 'nSea', renderNmmeMap], ['#nReg', 'nReg', renderNmmeMap], ['#vIdx', 'vIdx', renderVal]])
+  for (const [sel, key, fn, cast] of [['#tIdx', 'tIdx', renderTele], ['#tSea', 'tSea', renderTele], ['#tFld', 'tFld', renderTele], ['#tLag', 'tLag', renderTele, Number], ['#tYrs', 'tYrs', renderTele], ['#tKind', 'tKind', renderTele], ['#tReg', 'tReg', renderTele], ['#xSea', 'xSea', renderMatrix], ['#xLag', 'xLag', renderMatrix, Number], ['#xGrp', 'xGrp', renderMatrix], ['#nVar', 'nVar', () => { renderEuSel(); renderNmmeMap(); }], ['#nSea', 'nSea', renderNmmeMap], ['#nReg', 'nReg', renderNmmeMap], ['#vIdx', 'vIdx', renderVal]])
     on(sel, 'change', e => { S[key] = cast ? cast(e.target.value) : e.target.value; fn(); save(); });
+  on('#pPIdx', 'change', e => { S.pPIdx = e.target.value; renderPlume(); renderCmpEu(); save(); });
+  on('#pCmp', 'click', e => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; S.pPIdx = tr.dataset.id; $('#pPIdx').value = S.pPIdx; renderPlume(); renderCmpEu(); save(); $('#pPlume').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  on('#nEu', 'change', e => { S.nEu = e.target.value; renderNmmeMap(); save(); });
   on('#tDet', 'change', e => { S.tDet = e.target.checked; renderTele(); renderMatrix(); save(); });
   on('#vRun', 'click', () => { $('#vNote').textContent = 'Calculando…'; setTimeout(renderVal, 20); });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { _pal.clear(); for (const el of $$('.mapw,.chart')) el._draw && el._draw(); renderAll(); });
+  // tema: claro por padrão; o botão alterna para escuro e a escolha fica salva no navegador
+  const themeBtn = $('#themeBtn'), root = document.documentElement;
+  const syncTheme = () => { const d = root.dataset.theme === 'dark'; themeBtn.textContent = d ? 'Tema claro' : 'Tema escuro'; themeBtn.setAttribute('aria-pressed', String(d)); };
+  syncTheme();
+  on('#themeBtn', 'click', () => {
+    const d = root.dataset.theme !== 'dark';
+    if (d) root.dataset.theme = 'dark'; else delete root.dataset.theme;
+    try { localStorage.setItem('mtc-theme', d ? 'dark' : 'light'); } catch (e) {}
+    syncTheme(); _pal.clear(); for (const el of $$('.mapw,.chart')) el._draw && el._draw(); renderAll();
+  });
 }
 function renderAll() {
   renderHead(); renderOcean(); renderHov(); renderIndex(); runAnalogs(); renderTele(); renderMatrix(); renderForecasts(); renderSources(); renderPanorama();
 }
 function start(hot) {
-  const files = [{ name: 'indices.json', size: 380000 }, { name: 'fields.json', size: 240000 }, { name: 'land.json', size: 53000 }, { name: 'sst2.b64.txt', size: 351000 }, { name: 'nmme.b64.txt', size: 770000 }, { name: 'sst4.b64.txt', size: 3165000 }, { name: 'prec.b64.txt', size: 3941000 }, { name: 'hov.b64.txt', size: 222000 }];
+  const files = [{ name: 'indices.json', size: 380000 }, { name: 'fields.json', size: 240000 }, { name: 'land.json', size: 53000 }, { name: 'sst2.b64.txt', size: 351000 }, { name: 'nmme.b64.txt', size: 770000 }, { name: 'sst4.b64.txt', size: 3165000 }, { name: 'prec.b64.txt', size: 3941000 }, { name: 'hov.b64.txt', size: 222000 }, { name: 'c3s.b64.txt', size: 1030000 }];
   const totAll = files.reduce((s, f) => s + f.size, 0);
   fetchAll('data/', files, got => { const n = Object.values(got).reduce((a, b) => a + b, 0); $('#prog').textContent = `${(n / 1048576).toFixed(1).replace('.', ',')} MB`; $('#pbar').style.width = Math.min(100, n / totAll * 100) + '%'; })
     .then(B => {
       const dec = new TextDecoder();
       D = JSON.parse(dec.decode(B['indices.json'])); F = JSON.parse(dec.decode(B['fields.json'])); setLand(JSON.parse(dec.decode(B['land.json'])));
       const i8 = buf => { const s = atob(dec.decode(buf).trim()), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Int8Array(u.buffer); };
-      SST4 = i8(B['sst4.b64.txt']); SST2 = i8(B['sst2.b64.txt']); NM = i8(B['nmme.b64.txt']); PREC = i8(B['prec.b64.txt']); HOV = i8(B['hov.b64.txt']);
+      SST4 = i8(B['sst4.b64.txt']); SST2 = i8(B['sst2.b64.txt']); NM = i8(B['nmme.b64.txt']); PREC = i8(B['prec.b64.txt']); HOV = i8(B['hov.b64.txt']); C3 = i8(B['c3s.b64.txt']);
       LASTK = ymk(D.meta.last_field); K4 = ymk(F.sst4.start); K2 = ymk(F.sst2.start); KH = ymk(F.hov.start); KP = F.prec ? ymk(F.prec.start) : 0;
       prepSeries();
       S = { ...S0, ...(store.get(LSK) || {}), ...(hot || {}) };

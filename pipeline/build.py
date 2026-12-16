@@ -9,6 +9,7 @@ Saídas
 - sst2.b64.txt : últimos 24 meses de anomalia de TSM na grade 2°
 - hov.b64.txt  : faixa equatorial 5S-5N na grade 2°, todos os meses (Hovmöller)
 - nmme.b64.txt : anomalias previstas pelo NMME (TSM, chuva, T2m, z200) na grade 2°
+- c3s.b64.txt  : anomalias previstas pelos modelos europeus do Copernicus C3S (TSM, chuva, T2m) na grade 2°
 - prec.b64.txt : anomalias de chuva observada sobre continentes (PREC/L 2.5°)
 - land.json    : contorno dos continentes (Natural Earth 110m, simplificado)
 Os campos são inteiros de 8 bits (valor = inteiro × passo; -128 = sem dado) codificados em base64.
@@ -340,6 +341,50 @@ def nmme_read(path, scale=1.0):
     return [ym(1960, 1) + int(round(t[i])) for i in keep], lat, lon, fld[keep]
 
 
+C3S_NAMES = {"ecmwf": "ECMWF", "ukmo": "Met Office", "meteo_france": "Météo-France", "dwd": "DWD", "cmcc": "CMCC"}
+
+
+def c3s_read(path, k_init):
+    """Lê um netCDF do C3S (média do conjunto, anomalia mensal por prazo).
+    Devolve meses-alvo, lat (decrescente), lon (0-360 crescente) e campo [prazo, lat, lon]."""
+    ds = nc.Dataset(path)
+    cand = [v for n, v in ds.variables.items() if v.ndim >= 3 and n not in ds.dimensions]
+    var = max(cand, key=lambda v: v.ndim)
+    dims = list(var.dimensions)
+    latn = next(d for d in dims if d.lower().startswith("lat"))
+    lonn = next(d for d in dims if d.lower().startswith("lon"))
+    other = [d for d in dims if d not in (latn, lonn)]
+    a = np.ma.filled(var[:].astype(float), np.nan)
+    a = np.transpose(a, [dims.index(d) for d in other] + [dims.index(latn), dims.index(lonn)])
+    a = a.reshape(-1, a.shape[-2], a.shape[-1])
+    leads = list(range(1, a.shape[0] + 1))
+    lead_dim = next((d for d in other if len(ds.dimensions[d]) == a.shape[0]), None)
+    if lead_dim in ds.variables:
+        lv = np.array(ds.variables[lead_dim][:]).ravel()
+        if len(lv) == a.shape[0] and np.all((lv >= 1) & (lv <= 12)):
+            leads = [int(x) for x in lv]
+    units = getattr(var, "units", "")
+    if units.replace(" ", "") in ("ms**-1", "m/s", "ms-1"):
+        a = a * 86400000.0  # taxa de chuva em m/s -> mm/dia
+    lat = np.array(ds.variables[latn][:], dtype=float)
+    lon = np.mod(np.array(ds.variables[lonn][:], dtype=float), 360)
+    if lat[0] < lat[-1]:
+        lat, a = lat[::-1], a[:, ::-1, :]
+    o = np.argsort(lon)
+    lon, a = lon[o], a[:, :, o]
+    print(f"  C3S {path.name}: var {var.name} {dims} -> {a.shape}, unidade {units or '?'}, prazos {leads}")
+    return [k_init + L - 1 for L in leads], lat, lon, a
+
+
+def sst_box_indices(fld, glat, glon, tg, s12, s4):
+    r = {k: box_series(fld, glat, glon, boxes) for k, boxes in BOX.items()}
+    r["amo"] = r["_natl"] - r["gsst"]
+    r["atldip"] = r["tna"] - r["tsa"]
+    r["tni"] = np.array([(r["n12"][i] - s12[t % 12][0]) / s12[t % 12][1] - (r["n4"][i] - s4[t % 12][0]) / s4[t % 12][1]
+                         for i, t in enumerate(tg)])
+    return {k: {t: float(v[i]) for i, t in enumerate(tg) if np.isfinite(v[i])} for k, v in r.items() if not k.startswith("_")}
+
+
 # -------------------------------------------------------------------------- GEFS
 
 def read_gefs(path):
@@ -559,6 +604,83 @@ def main():
         if k not in fc and max(obs[k]) >= k_last - 2:
             fc[k] = regress(k)
 
+    # ---- modelos europeus (Copernicus C3S)
+    c3s_out, c3s_fld = None, []
+    cdir = C / "c3s"
+    if (cdir / "INIT").exists():
+        try:
+            cinit = (cdir / "INIT").read_text().strip()
+            ck0 = ym(int(cinit[:4]), int(cinit[4:]))
+            # as anomalias do C3S usam a climatologia dos hindcasts 1993-2016; a TSM é levada para a
+            # base 1991-2020 somando a média 1993-2016 da anomalia observada (ERSST) de cada mês e ponto
+            yrs = np.array([1993 <= t // 12 <= 2016 for t in months])
+            mon = np.array([t % 12 for t in months])
+            with np.errstate(all="ignore"):
+                shift2 = np.stack([np.nanmean(anom[yrs & (mon == mm)], axis=0) for mm in range(12)])
+            models, mfld = [], {}
+            for c in C3S_NAMES:
+                fs = sorted(cdir.glob(f"{c}.*.tmpsfc.{cinit}.nc"))
+                if not fs:
+                    continue
+                system = fs[-1].name.split(".")[1]
+                tgc, clat, clon, fsst = c3s_read(fs[-1], ck0)
+                ci = np.clip(np.round((lat[0] - clat) / 2).astype(int), 0, len(lat) - 1)
+                cj = np.mod(np.round(clon / 2).astype(int), len(lon))
+                oc = ocean2[ci][:, cj]
+                fsst = np.where(oc[None], fsst + np.stack([shift2[t % 12][ci][:, cj] for t in tgc]), np.nan)
+                ent = {"id": c, "name": C3S_NAMES[c], "sys": system, "tg": tgc, "lat": clat, "lon": clon,
+                       "sst": fsst, "idx": sst_box_indices(fsst, clat, clon, tgc, s12, s4)}
+                for v in ("prate", "tmp2m"):
+                    fv_ = cdir / f"{c}.{system}.{v}.{cinit}.nc"
+                    if fv_.exists():
+                        tv_, vlat, vlon, fld_ = c3s_read(fv_, ck0)
+                        if vlat.shape == clat.shape and vlon.shape == clon.shape and tv_ == tgc:
+                            ent[v] = fld_
+                models.append(ent)
+            if models:
+                tgc = models[0]["tg"]
+                models = [m for m in models if m["tg"] == tgc and m["sst"].shape == models[0]["sst"].shape]
+                clat, clon = models[0]["lat"], models[0]["lon"]
+                with np.errstate(all="ignore"):
+                    mean_sst = np.nanmean(np.stack([m["sst"] for m in models]), axis=0)
+                mean_idx = sst_box_indices(mean_sst, clat, clon, tgc, s12, s4)
+                cidx = {}
+                for k, vals in mean_idx.items():
+                    if k not in obs:
+                        continue
+                    cidx[k] = {"start": ym_str(tgc[0]), "mean": [rnd(vals.get(t), 3) for t in tgc],
+                               "members": {m["id"]: [rnd(m["idx"][k].get(t), 3) for t in tgc] for m in models}}
+                # ONI: média de 3 meses do caminho observado + C3S, com o mesmo ajuste de viés do NMME
+                if "oni" in obs:
+                    path_eu = dict(obs["n34"])
+                    path_eu.update(mean_idx["n34"])
+                    lo = max(obs["oni"])
+                    bias = obs["oni"][lo] - np.mean([path_eu[lo + d] for d in (-1, 0, 1)])
+                    ts = [t for t in range(lo + 1, tgc[-1]) if all((t + d) in path_eu for d in (-1, 0, 1))]
+                    if ts:
+                        cidx["oni"] = {"start": ym_str(ts[0]), "members": {},
+                                       "mean": [rnd(float(np.mean([path_eu[t + d] for d in (-1, 0, 1)]) + bias), 3) for t in ts]}
+                c3s_out = {"init": ym_str(ck0), "start": ym_str(tgc[0]), "n": len(tgc),
+                           "models": [{"id": m["id"], "name": m["name"], "sys": m["sys"]} for m in models],
+                           "idx": cidx}
+                status["C3S (Europa)"] = ym_str(ck0)
+                # campos para os mapas (grade 2°): média europeia de TSM, chuva e T2m e TSM de cada modelo
+                ii_c = np.abs(clat[None, :] - lat[:, None]).argmin(axis=1)
+                jj_c = np.abs((clon[None, :] - lon[:, None] + 180) % 360 - 180).argmin(axis=1)
+                to2 = lambda f: f[:, ii_c][:, :, jj_c]
+                c3s_fld.append(("tmpsfc", "mean", to2(mean_sst), len(models)))
+                for v in ("prate", "tmp2m"):
+                    have = [m[v] for m in models if v in m]
+                    if have:
+                        with np.errstate(all="ignore"):
+                            c3s_fld.append((v, "mean", to2(np.nanmean(np.stack(have), axis=0)), len(have)))
+                for m in models:
+                    c3s_fld.append(("tmpsfc", m["id"], to2(m["sst"]), 1))
+                print(f"  C3S {cinit}: {', '.join(m['name'] for m in models)}")
+        except Exception as e:
+            print(f"  aviso C3S: {e}")
+            c3s_out, c3s_fld = None, []
+
     # ---- empacotar índices
     idx = {}
     for k, (name, cat, unit, desc, src) in CAT.items():
@@ -623,6 +745,14 @@ def main():
         nm_meta.append({"var": v, "start": ym_str(tv[0]), "n": len(tv), "q": qs})
     save_i8(np.concatenate([b.ravel() for b in blobs]), O / "nmme.b64.txt")
 
+    c3s_meta, cblobs = [], []
+    for v, src, f2, nmod in c3s_fld:
+        if v == "tmpsfc":
+            f2 = np.where(ocean2[None], f2, np.nan)
+        cblobs.append(q8(f2.reshape(f2.shape[0], -1), Q))
+        c3s_meta.append({"var": v, "src": src, "nm": nmod, "start": c3s_out["start"], "n": int(f2.shape[0]), "q": Q})
+    save_i8(np.concatenate([b.ravel() for b in cblobs]) if cblobs else np.zeros(0, np.int8), O / "c3s.b64.txt")
+
     # chuva observada sobre continentes (PREC/L 2.5°), anomalia em mm/dia
     prec_meta = None
     pf = C / "precl.mon.mean.nc"
@@ -663,6 +793,7 @@ def main():
         "sst2": {"start": ym_str(months[-24]), "n": 24},
         "hov": {"start": ym_str(months[0]), "n": len(months), "nlon": len(lon)},
         "nmme": {"init": status["NMME"], "vars": nm_meta},
+        "c3s": {"init": c3s_out["init"], "vars": c3s_meta, "models": c3s_out["models"]} if c3s_out else None,
     }
     (O / "fields.json").write_text(json.dumps(fields, separators=(",", ":")))
 
@@ -682,7 +813,7 @@ def main():
             status["MJO (ROMI)"] = mjo["dates"][-1]
         except Exception as e:
             print(f"  aviso ROMI: {e}")
-    out = {"meta": meta, "idx": idx, "gefs": gefs, "mjo": mjo,
+    out = {"meta": meta, "idx": idx, "gefs": gefs, "mjo": mjo, "c3s": c3s_out,
            "weekly": {"labels": ["Niño 1+2", "Niño 3", "Niño 3.4", "Niño 4"], "rows": weekly}}
     (O / "indices.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     for f in sorted(O.iterdir()):

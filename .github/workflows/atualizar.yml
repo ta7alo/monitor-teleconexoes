@@ -46,6 +46,9 @@ jobs:
 
       - name: Baixar dados das fontes
         run: python pipeline/fetch.py --cache cache
+        env:
+          # chave gratuita do Copernicus Climate Data Store (modelos europeus); sem ela, essa parte é pulada
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
 
       - name: Processar
         run: python pipeline/build.py --cache cache --out site/data

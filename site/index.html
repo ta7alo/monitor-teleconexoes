@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de Teleconexões</title>
-<meta name="description" content="Monitor aberto de teleconexões, oceano e anos análogos: índices climáticos, mapas de TSM, previsões NMME e GEFS, MJO e correlações.">
+<meta name="description" content="Monitor aberto de teleconexões, oceano e anos análogos: índices climáticos, mapas de TSM, previsões NMME, modelos europeus (C3S) e GEFS, MJO e correlações.">
 <meta name="repo" content="https://github.com/ta7alo/monitor-teleconexoes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap" rel="stylesheet">
+<script>try{if(localStorage.getItem("mtc-theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <style>
-:root{color-scheme:light dark;
+:root{color-scheme:light;
 --bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e6edf5);--mut:light-dark(#4b5d72,#9db0c5);
 --sky:light-dark(#4fb3e8,#123a5c);--skyink:light-dark(#0a1a2e,#eaf3fb);--skymut:light-dark(#163452,#b7cde3);
 --line:light-dark(#dde5ee,#23384f);--soft:light-dark(#f2f6fa,#0f2036);
@@ -19,6 +20,7 @@
 --land:light-dark(#d5dbe2,#33414f);--coast:light-dark(#5d6b7a,#8a9bb0);
 --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00a383,#00a888);--s4:light-dark(#d99500,#d28e05);--s5:light-dark(#8a5cd6,#a283e6);
 --gray:light-dark(#a3afbd,#5a6c80)}
+:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
@@ -41,6 +43,8 @@ a{color:inherit}
 nav.scroll{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:2px;padding:6px max(5vw,16px);white-space:nowrap;overflow-x:auto}
 nav.scroll a{text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px;color:var(--mut)}
 nav.scroll a:hover{background:var(--soft);color:var(--ink)}
+nav.scroll .theme{margin-left:auto;min-height:44px;padding:6px 12px;font-size:15px;color:var(--mut);background:transparent;border-color:transparent;flex:none}
+nav.scroll .theme:hover{background:var(--soft);color:var(--ink)}
 section.band+section.band{border-top:1px solid var(--line)}
 .alt{background:var(--soft)}
 .lead{color:var(--mut)}
@@ -79,6 +83,8 @@ td.c.sig{font-weight:700}
 td.c.on{outline:2px solid var(--acc);outline-offset:-2px}
 td.c[data-c]{cursor:pointer}
 td.grp{font-weight:600;color:var(--mut);font-size:13px;padding-top:14px;text-align:left}
+#pCmp td:nth-child(even),#pCmp thead tr:last-child th:nth-child(odd){border-left:3px solid var(--bg)}
+#pCmp thead th[colspan]{border-left:3px solid var(--bg)}
 .chart{position:relative;width:100%}
 .chart svg{display:block;width:100%;overflow:visible}
 .chart text,.mjo text{fill:var(--mut);font-size:12px;font-family:Inter,system-ui,sans-serif}
@@ -125,6 +131,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 </header>
 <nav class="scroll" aria-label="Seções">
  <a href="#panorama">Panorama</a><a href="#oceano">Oceano</a><a href="#indices">Índices</a><a href="#analogos">Análogos</a><a href="#teleconexoes">Teleconexões</a><a href="#previsoes">Previsões</a><a href="#validacao">Validação</a><a href="#sobre">Dados e método</a>
+ <button type="button" class="theme" id="themeBtn" aria-pressed="false">Tema escuro</button>
 </nav>
 <div id="load">Baixando dados… <span id="prog"></span><div class="bar"><div id="pbar"></div></div></div>
 <main id="app" hidden>
@@ -282,18 +289,32 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
   <p class="lead" id="pLead"></p>
   <h3>Índices previstos</h3>
   <div class="scrollx"><table id="pTab"></table></div>
-  <p class="note">NMME: média do conjunto de modelos (CFSv2, CanESM5, GEM5.2-NEMO, CCSM4, CESM1) nas caixas dos índices. GEFS: estimativa do mês corrente com os 15 dias previstos. Regressão: persistência mais Niño 3.4 previsto, ajustada em 1982–2025 para cada mês e prazo.</p>
+  <p class="note">NMME: média do conjunto de modelos (CFSv2, CanESM5, GEM5.2-NEMO, CCSM4, CESM1) nas caixas dos índices. A comparação com os modelos europeus está logo abaixo. GEFS: estimativa do mês corrente com os 15 dias previstos. Regressão: persistência mais Niño 3.4 previsto, ajustada em 1982–2025 para cada mês e prazo.</p>
   <div class="g2">
-   <div><h3>Pluma do Niño 3.4</h3><div class="chart" id="pPlume"></div><div class="legend" id="pPlumeLeg"></div></div>
+   <div>
+    <h3>Pluma: NMME × modelos europeus</h3>
+    <div class="ctl" style="margin-top:0"><label>Índice<select id="pPIdx"></select></label></div>
+    <div class="chart" id="pPlume"></div><div class="legend" id="pPlumeLeg"></div>
+   </div>
    <div><h3>Niño semanal (OISST)</h3><div class="scrollx"><table id="pWeek"></table></div></div>
   </div>
-  <h3>Mapas do NMME</h3>
+  <h3>Índices mês a mês: NMME × modelos europeus</h3>
+  <p class="note" id="pEuLead"></p>
+  <div class="scrollx"><table id="pCmp"></table></div>
+  <p class="note" id="pCmpNote"></p>
+  <h3>Mapas previstos: NMME × modelos europeus</h3>
   <div class="ctl">
    <label>Variável<select id="nVar"></select></label>
    <label>Meses<select id="nSea"></select></label>
    <label>Região<select id="nReg"></select></label>
+   <label>Modelo europeu<select id="nEu"></select></label>
   </div>
-  <div class="box"><div class="mapt" id="nTitle"></div><div class="mapw" id="nMap"></div><div id="nBar"></div></div>
+  <div class="g3">
+   <div class="box"><div class="mapt" id="nTitle"></div><div class="mapw" id="nMap"></div><div id="nBar"></div></div>
+   <div class="box"><div class="mapt" id="eTitle"></div><div class="mapw" id="eMap"></div><p class="note" id="eMsg" hidden></p><div id="eBar"></div></div>
+   <div class="box"><div class="mapt" id="dTitle"></div><div class="mapw" id="dMap"></div><p class="note" id="dMsg" hidden></p><div id="dBar"></div></div>
+  </div>
+  <p class="note">Mesma escala de cores nos dois primeiros mapas; a diferença usa metade do passo. Modelos europeus: média do conjunto de cada centro do Copernicus C3S, sem pesos. A TSM europeia foi levada para a base 1991–2020 do NMME e do ERSST; chuva e temperatura a 2 m seguem a base 1993–2016 dos hindcasts do C3S.</p>
   <h3>Modos atmosféricos: GEFS 15 dias</h3>
   <div class="g4" id="pGefs"></div>
   <h3>Oscilação de Madden-Julian (MJO)</h3>
@@ -340,6 +361,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
      <li><b>Análogos por padrão de TSM:</b> correlação espacial centrada, ponderada pela área, entre os mapas de anomalia (grade de 4°) de cada mês da janela.</li>
      <li><b>Remover aquecimento global:</b> nos índices, tira a tendência linear de 1950 até hoje; nos mapas, subtrai a anomalia média de 60°S a 60°N de cada mês (TSM relativa).</li>
      <li><b>Previsões NMME</b> entram com o peso escolhido; a previsão não é observação.</li>
+     <li><b>Modelos europeus (Copernicus C3S):</b> ECMWF, Met Office, Météo-France, DWD e CMCC, média do conjunto de cada um, publicados no dia 13 de cada mês com 6 meses de horizonte. As anomalias do C3S são relativas aos hindcasts de 1993–2016; na TSM, somamos a média 1993–2016 da anomalia observada (ERSST) de cada mês e ponto para ficar na base 1991–2020. Os índices europeus são calculados nas mesmas caixas e com a mesma máscara de oceano do NMME.</li>
     </ul>
     <p class="note">Ferramenta de apoio à análise, não é previsão oficial. Confira sempre as fontes primárias.</p>
    </div>
