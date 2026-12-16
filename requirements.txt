@@ -1,0 +1,6 @@
+numpy>=1.26
+pandas>=2.1
+netCDF4>=1.6
+requests>=2.31
+# opcional: usa os certificados do sistema (redes corporativas com inspeção SSL)
+truststore>=0.9

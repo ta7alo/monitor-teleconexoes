@@ -1,0 +1,8 @@
+# dados brutos baixados pelo pipeline/fetch.py
+cache/
+# dados processados: o GitHub Actions gera a cada execução
+site/data/
+__pycache__/
+*.pyc
+*.part
+.DS_Store

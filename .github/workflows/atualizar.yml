@@ -1,0 +1,84 @@
+name: Atualizar dados e publicar
+
+on:
+  schedule:
+    - cron: "15 10 * * *"   # todo dia às 07:15 (horário de Brasília)
+  workflow_dispatch:         # botão "Run workflow" na aba Actions
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "pipeline/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Restaurar dados brutos da última execução
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: dados-${{ github.run_id }}
+          restore-keys: dados-
+
+      - name: Baixar dados das fontes
+        run: python pipeline/fetch.py --cache cache
+
+      - name: Processar
+        run: python pipeline/build.py --cache cache --out site/data
+
+      - name: Guardar dados brutos para a próxima execução
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: dados-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  manter-ativo:
+    # O GitHub pausa agendamentos de repositórios sem commits por 60 dias.
+    # Reativar o workflow pela API mantém a atualização diária rodando.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/atualizar.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

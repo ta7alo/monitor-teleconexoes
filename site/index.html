@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monitor de Teleconexões</title>
+<meta name="description" content="Monitor aberto de teleconexões, oceano e anos análogos: índices climáticos, mapas de TSM, previsões NMME e GEFS, MJO e correlações.">
+<meta name="repo" content="https://github.com/ta7alo/monitor-teleconexoes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e6edf5);--mut:light-dark(#4b5d72,#9db0c5);
+--sky:light-dark(#4fb3e8,#123a5c);--skyink:light-dark(#0a1a2e,#eaf3fb);--skymut:light-dark(#163452,#b7cde3);
+--line:light-dark(#dde5ee,#23384f);--soft:light-dark(#f2f6fa,#0f2036);
+--acc:light-dark(#e2620c,#ff8a33);
+--warm:light-dark(#c4322f,#ef6a6a);--cool:light-dark(#2166ac,#5aa2f0);--mid:light-dark(#f4f5f6,#223246);
+--land:light-dark(#d5dbe2,#33414f);--coast:light-dark(#5d6b7a,#8a9bb0);
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00a383,#00a888);--s4:light-dark(#d99500,#d28e05);--s5:light-dark(#8a5cd6,#a283e6);
+--gray:light-dark(#a3afbd,#5a6c80)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0 0 .45em}
+h1{font-size:clamp(30px,4.4vw,48px);max-width:26ch}
+h2{font-size:clamp(25px,3vw,34px)}
+h3{font-size:19px;margin-top:1.6em}
+p{margin:0 0 .8em;max-width:76ch}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1280px;margin:0 auto}
+.top{background:var(--sky);color:var(--skyink)}
+.top .kick{font-size:15px;color:var(--skymut);margin-bottom:10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-top:22px}
+.kpi{background:color-mix(in oklab,var(--bg) 84%,transparent);color:var(--ink);border-radius:10px;padding:12px 14px;text-decoration:none;display:block}
+.kpi:hover{background:var(--bg)}
+.kpi b{display:block;font:600 clamp(24px,2.6vw,30px)/1.15 Outfit,Inter,sans-serif;font-variant-numeric:tabular-nums}
+.kpi .k{font-size:14px;color:var(--mut)}
+.kpi .s{font-size:14px;color:var(--ink)}
+nav.scroll{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:2px;padding:6px max(5vw,16px);white-space:nowrap;overflow-x:auto}
+nav.scroll a{text-decoration:none;padding:10px 12px;border-radius:8px;font-size:15px;color:var(--mut)}
+nav.scroll a:hover{background:var(--soft);color:var(--ink)}
+section.band+section.band{border-top:1px solid var(--line)}
+.alt{background:var(--soft)}
+.lead{color:var(--mut)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end;margin:14px 0}
+.ctl label{display:flex;flex-direction:column;font-size:14px;color:var(--mut);gap:4px}
+.ctl label.chk{flex-direction:row;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:15px}
+select,input[type=number],button{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 10px}
+input[type=number]{width:88px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+button{cursor:pointer;background:var(--soft)}
+button:hover{border-color:var(--mut)}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.chip{min-height:40px;padding:6px 12px;border-radius:20px;font-size:15px;background:var(--bg)}
+.chip[data-w="0"]{color:var(--mut)}
+.chip:not([data-w="0"]){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip i{font-style:normal;opacity:.75;margin-left:4px}
+.cat{font-size:13px;color:var(--mut);margin:10px 0 0}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px}
+.gside{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:980px){.g3{grid-template-columns:minmax(0,1fr)}.gside{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.g2{grid-template-columns:minmax(0,1fr)}}
+.scrollx{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:600;color:var(--mut);font-size:13px}
+th:first-child,td:first-child{text-align:left}
+tr.sel td{font-weight:600}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--soft)}
+td.c{min-width:50px;text-align:center;font-size:14px}
+td.c.sig{font-weight:700}
+td.c.on{outline:2px solid var(--acc);outline-offset:-2px}
+td.c[data-c]{cursor:pointer}
+td.grp{font-weight:600;color:var(--mut);font-size:13px;padding-top:14px;text-align:left}
+.chart{position:relative;width:100%}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart text,.mjo text{fill:var(--mut);font-size:12px;font-family:Inter,system-ui,sans-serif}
+.tip{position:absolute;pointer-events:none;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.4;box-shadow:0 4px 18px rgba(0,0,0,.14);white-space:nowrap;display:none;z-index:4}
+.tip i{display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mut);margin:6px 0}
+.legend i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.note{font-size:14px;color:var(--mut)}
+.box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+.alt .box{background:var(--bg)}
+.mapw{position:relative}
+.mapw canvas{display:block;width:100%;border-radius:6px;cursor:crosshair}
+.mapt{font:600 15px/1.3 Inter,system-ui,sans-serif;margin:0 0 6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mapt span{font-weight:400;color:var(--mut);font-size:14px}
+.cbar{display:flex;align-items:stretch;margin-top:6px;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.cbar div{flex:1;height:10px}
+.cbar-l{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:2px;font-variant-numeric:tabular-nums}
+.insights{display:grid;gap:10px;margin:8px 0 14px;padding:0;list-style:none}
+.insights li{padding:12px 14px;border-radius:10px;background:var(--soft);max-width:none}
+.alt .insights li{background:var(--bg)}
+.flag{color:var(--acc);font-weight:600}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;background:var(--soft);font-size:13px;color:var(--mut)}
+.spark{display:block}
+pre{background:var(--soft);padding:12px;border-radius:8px;font-size:14px;overflow-x:auto}
+.alt pre{background:var(--bg)}
+code{overflow-wrap:anywhere}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+#load{padding:40px max(5vw,16px);color:var(--mut)}
+#load .bar{height:6px;background:var(--soft);border-radius:3px;max-width:420px;margin-top:10px;overflow:hidden}
+#load .bar div{height:100%;width:0;background:var(--acc);transition:width .2s}
+.mjo svg{display:block;width:100%;max-width:440px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:5px 5px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top">
+ <div class="wrap">
+  <div class="kick">Monitor de Teleconexões · <span id="stamp">carregando dados…</span></div>
+  <h1 id="headline">Monitor de Teleconexões</h1>
+  <p id="subhead" style="color:var(--skymut)">Índices climáticos, oceano, previsões e anos análogos em um só lugar.</p>
+  <div class="kpis" id="kpis"></div>
+ </div>
+</header>
+<nav class="scroll" aria-label="Seções">
+ <a href="#panorama">Panorama</a><a href="#oceano">Oceano</a><a href="#indices">Índices</a><a href="#analogos">Análogos</a><a href="#teleconexoes">Teleconexões</a><a href="#previsoes">Previsões</a><a href="#validacao">Validação</a><a href="#sobre">Dados e método</a>
+</nav>
+<div id="load">Baixando dados… <span id="prog"></span><div class="bar"><div id="pbar"></div></div></div>
+<main id="app" hidden>
+
+<section class="band" id="panorama">
+ <div class="wrap">
+  <h2>Panorama do sistema oceano-atmosfera</h2>
+  <p class="lead">Leitura automática dos índices mais recentes e das previsões. Os textos mudam a cada atualização dos dados.</p>
+  <ul class="insights" id="ins"></ul>
+  <div class="ctl"><button id="copy">Copiar panorama</button><span class="note" id="copied" role="status"></span></div>
+  <h3>Todos os índices</h3>
+  <p class="note">Anomalia padronizada (σ) por mês do ano, base 1991–2020. Clique numa linha para ver a série completa.</p>
+  <div class="scrollx"><table id="tStatus"></table></div>
+ </div>
+</section>
+
+<section class="band alt" id="oceano">
+ <div class="wrap">
+  <h2>Oceano</h2>
+  <p class="lead">Anomalia de TSM observada (ERSST v5) e campos previstos pelo NMME. Passe o mouse para ler valores; clique no oceano para ver a série do ponto.</p>
+  <div class="ctl">
+   <label>Campo<select id="oFld"></select></label>
+   <label>Mês<select id="oMon"></select></label>
+   <label>Região<select id="oReg"></select></label>
+   <label class="chk"><input type="checkbox" id="oBox" checked> Caixas dos índices</label>
+  </div>
+  <div class="box"><div class="mapt" id="oTitle"></div><div class="mapw" id="oMap"></div><div id="oBar"></div></div>
+  <div id="oPt" class="box" style="margin-top:14px" hidden></div>
+  <h3>Diagrama de Hovmöller</h3>
+  <p class="note">Anomalia de TSM ao longo do equador (média 5°S–5°N) mês a mês. Abaixo da linha tracejada, a previsão do NMME.</p>
+  <div class="ctl">
+   <label>Faixa<select id="hBasin"><option value="pac">Pacífico equatorial</option><option value="atl">Atlântico equatorial</option><option value="ind">Índico equatorial</option></select></label>
+   <label>Meses observados<select id="hN"><option>24</option><option selected>36</option><option>60</option></select></label>
+  </div>
+  <div class="box"><div class="mapw" id="hov"></div><div id="hBar"></div></div>
+ </div>
+</section>
+
+<section class="band" id="indices">
+ <div class="wrap">
+  <h2>Índices</h2>
+  <div class="ctl">
+   <label>Índice<select id="iSel"></select></label>
+   <label>Período<select id="iPer"><option value="1950">Desde 1950</option><option value="1980">Desde 1980</option><option value="2000">Desde 2000</option><option value="10" selected>Últimos 10 anos</option><option value="3">Últimos 3 anos</option></select></label>
+   <label>Escala<select id="iUnit"><option value="v">Valor</option><option value="z">Anomalia padronizada (σ)</option></select></label>
+   <button id="iCsv">Baixar CSV</button>
+  </div>
+  <div class="gside">
+   <div><div class="chart" id="iChart"></div><div class="legend" id="iLeg"></div></div>
+   <div><p id="iDesc"></p><div id="iMini" class="mapw"></div><div class="scrollx" style="margin-top:10px"><table id="iTab"></table></div></div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="analogos">
+ <div class="wrap">
+  <h2>Anos análogos</h2>
+  <p class="lead">Procura no histórico (1950 em diante) os anos em que o oceano e a atmosfera estavam mais parecidos com agora, nos últimos meses e nos meses previstos. Dá para comparar por índices, pelo padrão espacial da TSM ou pelos dois.</p>
+  <div class="ctl">
+   <label>Método<select id="aMet"><option value="mix">Índices + padrão de TSM</option><option value="idx">Só índices</option><option value="fld">Só padrão de TSM</option></select></label>
+   <label>Mês de referência<select id="aRef"></select></label>
+   <label>Meses observados<input type="number" id="aW" min="1" max="12"></label>
+   <label>Meses previstos<input type="number" id="aF" min="0" max="9"></label>
+   <label>Peso da previsão<input type="number" id="aWf" min="0" max="1" step="0.1"></label>
+   <label>Análogos<input type="number" id="aN" min="2" max="15"></label>
+   <label>Anos desde<input type="number" id="aFrom" min="1950" max="2010" step="1"></label>
+  </div>
+  <div class="ctl">
+   <label>Região do padrão de TSM<select id="aReg"></select></label>
+   <label>Peso no composto<select id="aWt"><option value="eq">Igual</option><option value="sim">Pela similaridade</option></select></label>
+   <label class="chk"><input type="checkbox" id="aDet"> Remover aquecimento global</label>
+  </div>
+  <div class="ctl" id="aPre"></div>
+  <div id="aChips"></div>
+  <p class="note">Clique num índice para mudar o peso (0 → 1 → 2 → 3). O método de TSM usa a grade de 4° e, nos meses à frente, o campo do NMME.</p>
+
+  <div class="g2" style="margin-top:18px">
+   <div>
+    <h3 style="margin-top:0">Ranking</h3>
+    <div class="scrollx"><table id="aRank"></table></div>
+    <p class="note" id="aRankNote"></p>
+   </div>
+   <div>
+    <h3 style="margin-top:0">Trajetórias</h3>
+    <div class="ctl"><label>Índice<select id="aTrajI"></select></label></div>
+    <div class="chart" id="aTraj"></div><div class="legend" id="aTrajLeg"></div>
+   </div>
+  </div>
+
+  <h3>Como cada análogo se compara, índice por índice</h3>
+  <div class="ctl"><label>Comparar<select id="aCmpMode"><option value="win">Média da janela observada</option><option value="ref">Mês de referência</option><option value="fut">Média dos meses à frente</option></select></label></div>
+  <div class="scrollx"><table id="aCmp"></table></div>
+  <p class="note">Em σ. Nos meses à frente, a coluna "Agora" é a previsão e as colunas dos anos são o que aconteceu de fato.</p>
+
+  <h3>Mapas: agora × análogos</h3>
+  <div class="ctl">
+   <label>Mês<select id="aMMon"></select></label>
+   <label>Comparar com<select id="aMWho"></select></label>
+   <label>Região<select id="aMReg"></select></label>
+  </div>
+  <div class="g3">
+   <div class="box"><div class="mapt" id="aM1t"></div><div class="mapw" id="aM1"></div></div>
+   <div class="box"><div class="mapt" id="aM2t"></div><div class="mapw" id="aM2"></div></div>
+   <div class="box"><div class="mapt" id="aM3t"></div><div class="mapw" id="aM3"></div></div>
+  </div>
+  <div id="aMBar"></div>
+  <div class="scrollx" style="margin-top:12px"><table id="aAcc"></table></div>
+  <p class="note">Correlação espacial (padrão) entre o campo atual (observado ou previsto pelo NMME) e o composto dos análogos em cada mês, na região escolhida acima.</p>
+
+  <h3>Chuva nos anos análogos × previsão do NMME</h3>
+  <div class="ctl">
+   <label>Meses<select id="aPSea"></select></label>
+   <label>Região<select id="aPReg"></select></label>
+   <label>Unidade<select id="aPUnit"><option value="mm">Anomalia (mm/dia)</option><option value="pct">% da normal</option></select></label>
+  </div>
+  <div class="g2">
+   <div class="box"><div class="mapt" id="aP1t"></div><div class="mapw" id="aP1"></div><div id="aP1b"></div></div>
+   <div class="box"><div class="mapt" id="aP2t"></div><div class="mapw" id="aP2"></div><div id="aP2b"></div></div>
+  </div>
+  <p class="note">Pontos: pelo menos 80% dos análogos concordam no sinal. Chuva observada: NOAA PREC/L (só continentes). O NMME é a média do conjunto, em anomalia.</p>
+  <div class="scrollx"><table id="aPTab"></table></div>
+ </div>
+</section>
+
+<section class="band" id="teleconexoes">
+ <div class="wrap">
+  <h2>Teleconexões</h2>
+  <p class="lead">Onde no globo a TSM ou a chuva acompanham cada índice. A correlação é calculada ano a ano para a estação escolhida, com defasagem opcional.</p>
+  <div class="ctl">
+   <label>Índice<select id="tIdx"></select></label>
+   <label>Estação do índice<select id="tSea"></select></label>
+   <label>Campo<select id="tFld"><option value="sst">TSM (ERSST)</option><option value="prec">Chuva (PREC/L)</option></select></label>
+   <label>Defasagem do campo<select id="tLag"></select></label>
+   <label>Anos<select id="tYrs"><option value="1950">1950 em diante</option><option value="1979">1979 em diante</option><option value="1991">1991 em diante</option></select></label>
+   <label>Mostrar<select id="tKind"><option value="r">Correlação</option><option value="b">Regressão (por 1σ do índice)</option></select></label>
+   <label>Região<select id="tReg"></select></label>
+   <label class="chk"><input type="checkbox" id="tDet" checked> Remover tendência</label>
+  </div>
+  <div class="box"><div class="mapt" id="tTitle"></div><div class="mapw" id="tMap"></div><div id="tBar"></div></div>
+  <p class="note">Pontos: correlação significativa a 95% (teste t, sem correção para testes múltiplos; em mapas, alguns pontos isolados aparecem por acaso).</p>
+  <h3>Correlação entre índices</h3>
+  <div class="ctl">
+   <label>Estação<select id="xSea"></select></label>
+   <label>Colunas depois das linhas<select id="xLag"></select></label>
+   <label>Grupo<select id="xGrp"><option value="main">Principais</option><option value="all">Todos</option></select></label>
+  </div>
+  <div class="scrollx"><table id="xTab"></table></div>
+  <p class="note" id="xNote"></p>
+ </div>
+</section>
+
+<section class="band alt" id="previsoes">
+ <div class="wrap">
+  <h2>Previsões</h2>
+  <p class="lead" id="pLead"></p>
+  <h3>Índices previstos</h3>
+  <div class="scrollx"><table id="pTab"></table></div>
+  <p class="note">NMME: média do conjunto de modelos (CFSv2, CanESM5, GEM5.2-NEMO, CCSM4, CESM1) nas caixas dos índices. GEFS: estimativa do mês corrente com os 15 dias previstos. Regressão: persistência mais Niño 3.4 previsto, ajustada em 1982–2025 para cada mês e prazo.</p>
+  <div class="g2">
+   <div><h3>Pluma do Niño 3.4</h3><div class="chart" id="pPlume"></div><div class="legend" id="pPlumeLeg"></div></div>
+   <div><h3>Niño semanal (OISST)</h3><div class="scrollx"><table id="pWeek"></table></div></div>
+  </div>
+  <h3>Mapas do NMME</h3>
+  <div class="ctl">
+   <label>Variável<select id="nVar"></select></label>
+   <label>Meses<select id="nSea"></select></label>
+   <label>Região<select id="nReg"></select></label>
+  </div>
+  <div class="box"><div class="mapt" id="nTitle"></div><div class="mapw" id="nMap"></div><div id="nBar"></div></div>
+  <h3>Modos atmosféricos: GEFS 15 dias</h3>
+  <div class="g4" id="pGefs"></div>
+  <h3>Oscilação de Madden-Julian (MJO)</h3>
+  <div class="g2">
+   <div class="mjo" id="pMjo"></div>
+   <div><p id="pMjoTxt"></p><p class="note">Índice ROMI (NOAA PSL), em tempo real, baseado em ROL. Diagrama no padrão RMM (x = PC2, y = −PC1). Dentro do círculo, MJO fraca.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="validacao">
+ <div class="wrap">
+  <h2>Validação dos análogos</h2>
+  <p class="lead">Teste retroativo: para cada ano desde 1982, no mesmo mês de referência, o método procura análogos sem enxergar aquele ano (nem os vizinhos) e prevê o índice escolhido nos meses seguintes. Comparamos com persistência e climatologia.</p>
+  <div class="ctl">
+   <label>Índice previsto<select id="vIdx"></select></label>
+   <button class="pri" id="vRun">Rodar teste</button>
+   <span class="note" id="vNote" role="status"></span>
+  </div>
+  <div class="g2">
+   <div class="scrollx"><table id="vTab"></table></div>
+   <div><div class="chart" id="vChart"></div><div class="legend" id="vLeg"></div></div>
+  </div>
+  <p class="note">Correlação entre previsto e observado, em anomalia padronizada. "Com previsão perfeita" usa os valores observados nos meses à frente da janela, como se a previsão fosse exata: é o teto do método. Usa a configuração atual da seção de análogos.</p>
+ </div>
+</section>
+
+<section class="band alt" id="sobre">
+ <div class="wrap">
+  <h2>Dados e método</h2>
+  <div class="g2">
+   <div>
+    <h3 style="margin-top:0">Situação das fontes</h3>
+    <div class="scrollx"><table id="sSrc"></table></div>
+    <h3>Baixar</h3>
+    <div class="ctl"><button id="sCsv">Todos os índices (CSV)</button></div>
+   </div>
+   <div>
+    <h3 style="margin-top:0">Como funciona</h3>
+    <ul>
+     <li><b>Anomalias:</b> todas na base 1991–2020, por mês do ano. A anomalia padronizada divide pelo desvio-padrão daquele mês.</li>
+     <li><b>Índices de TSM</b> (Niños, TNA, TSA, Atlântico 3, dipolos, IOD, SIOD, AMO, TSM global) calculados na própria grade do ERSST v5, com média ponderada pelo cosseno da latitude. Os Niños batem com os da NOAA CPC (r = 1,00); TNA, TSA, IOD e AMO têm correlação de 0,79 a 0,96 com as versões da NOAA PSL, que usam outras bases de dados.</li>
+     <li><b>Análogos por índices:</b> distância euclidiana ponderada entre as anomalias padronizadas de agora e de cada ano, mês a mês. Similaridade = 100·exp(−d²/2).</li>
+     <li><b>Análogos por padrão de TSM:</b> correlação espacial centrada, ponderada pela área, entre os mapas de anomalia (grade de 4°) de cada mês da janela.</li>
+     <li><b>Remover aquecimento global:</b> nos índices, tira a tendência linear de 1950 até hoje; nos mapas, subtrai a anomalia média de 60°S a 60°N de cada mês (TSM relativa).</li>
+     <li><b>Previsões NMME</b> entram com o peso escolhido; a previsão não é observação.</li>
+    </ul>
+    <p class="note">Ferramenta de apoio à análise, não é previsão oficial. Confira sempre as fontes primárias.</p>
+   </div>
+  </div>
+  <h3>Código aberto</h3>
+  <p id="sRepo">O código do site e do processamento é aberto (licença MIT). Os dados são baixados direto das fontes públicas e processados por dois scripts em Python, que rodam sozinhos todo dia no GitHub Actions.</p>
+  <pre>pip install -r requirements.txt
+python pipeline/fetch.py --cache cache
+python pipeline/build.py --cache cache --out site/data</pre>
+  <p class="note" id="sGen"></p>
+ </div>
+</section>
+</main>
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
